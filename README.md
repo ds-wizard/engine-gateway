@@ -11,7 +11,7 @@ pip install dsw-engine-gateway
 # or specific version
 pip install dsw-engine-gateway==0.1.0
 # or from repository
-pip install git+https://github.com/ds-wizard/engine-gateway.git#egg=engine-gateway
+pip install "dsw-engine-gateway @ git+https://github.com/ds-wizard/wizard-gateway.git"
 ```
 
 ### Configuration
@@ -94,7 +94,7 @@ uvicorn engine_gateway:create_app --host
 In typical use cases, you would use `engine_gateway` as a dependency and re-packing it together with your config files and environment setup into a Docker image for deployment:
 
 ```Dockerfile
-FROM dsw-engine-gateway:latest
+FROM datastewardshipwizard/wizard-gateway:latest
 
 COPY requirements.txt /app/requirements.txt
 RUN pip install -r /app/requirements.txt
