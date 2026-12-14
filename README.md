@@ -59,8 +59,8 @@ You can also use the following environment variables to override configuration o
 - `GATEWAY_INFO_ENABLED`: Enable or disable the `/info` endpoint (overrides `gateway.info.enabled`).
 - `GATEWAY_INFO_TOKEN`: Token for accessing the `/info` endpoint (overrides `gateway.info.token`).
 - `SENTRY_DSN`: DSN for Sentry error tracking (enables Sentry integration if set).
-- `SENTRY_TRACES_SAMPLE_RATE`: Sample rate for Sentry performance tracing (default: `1.0`).
-- `SENTRY_PROFILES_SAMPLE_RATE`: Sample rate for Sentry profiling (default: `1.0`).
+- `SENTRY_TRACES_SAMPLE_RATE`: Sample rate for Sentry performance tracing (default: `1.0`, `0` turns it off).
+- `SENTRY_PROFILES_SAMPLE_RATE`: Sample rate for Sentry profiling (default: `1.0`, `0` turns it off).
 - `SENTRY_MAX_BREADCRUMBS`: Maximum number of breadcrumbs to store in Sentry (default: `100`).
 - `SENTRY_ENVIRONMENT`: Environment name for Sentry (default: `development`).
 - `SENTRY_RELEASE`: Release reported to Sentry, e.g. `vX.Y.Z~<sha>` of the deployment (default: version of Wizard Gateway).
@@ -77,6 +77,8 @@ When Sentry is enabled, events are reported in the same shape as by the FAIR Wiz
 - fingerprint `[method, route, exception type]`, so errors are grouped per route.
 
 Request data is kept in a separate scope for each request, so it does not leak between requests (or Lambda invocations).
+
+The gateway cannot know what its apps hold, so it sends no local variables in stack traces, no request bodies and no URL query strings (which can carry signatures and OAuth codes), and it turns off the middleware spans, whose descriptions can include all request headers.
 
 ### Development
 

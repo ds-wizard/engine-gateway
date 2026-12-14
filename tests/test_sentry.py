@@ -11,6 +11,7 @@ from engine_gateway import sentry as gateway_sentry
 from engine_gateway.build_info import BUILD_INFO
 from engine_gateway.config import AppConfig, Config
 from engine_gateway.sentry import get_route, normalize_path
+from fake_app import SECRET_LOCAL, SECRET_SIGNATURE
 
 PLUGIN_UUID = '55f16aea-5a53-4adb-a8a1-8d72109cb50d'
 PROJECT_UUID = 'a6b7c8d9-0e1f-4a2b-8c3d-4e5f6a7b8c9d'
@@ -48,6 +49,16 @@ class NullTransport(Transport):
         pass
 
 
+class RecordingTransport(Transport):
+
+    def __init__(self, options=None):
+        super().__init__(options)
+        self.items = []
+
+    def capture_envelope(self, envelope):
+        self.items.extend((item.type, item.get_bytes().decode()) for item in envelope.items)
+
+
 @pytest.fixture
 def captured(monkeypatch):
     events = []
@@ -58,15 +69,33 @@ def captured(monkeypatch):
         return None
 
     def init(**kwargs):
+        scrub = kwargs.pop('before_send')
+        kwargs.pop('before_send_transaction')
         return sentry_init(
             **kwargs,
-            before_send=capture,
+            before_send=lambda event, hint: capture(scrub(event, hint), hint),
             before_send_transaction=lambda event, hint: None,
             transport=NullTransport(),
         )
 
     monkeypatch.setattr(gateway_sentry.sentry_sdk, 'init', init)
     yield events
+    sentry_sdk.get_global_scope().clear()
+    sentry_sdk.get_isolation_scope().clear()
+    sentry_sdk.get_client().close()
+
+
+@pytest.fixture
+def sent(monkeypatch):
+    """Everything the gateway would send to Sentry, as (item type, payload) pairs."""
+    transport = RecordingTransport()
+    sentry_init = sentry_sdk.init
+
+    def init(**kwargs):
+        return sentry_init(**kwargs, transport=transport)
+
+    monkeypatch.setattr(gateway_sentry.sentry_sdk, 'init', init)
+    yield transport.items
     sentry_sdk.get_global_scope().clear()
     sentry_sdk.get_isolation_scope().clear()
     sentry_sdk.get_client().close()
@@ -232,3 +261,60 @@ def test_without_sentry():
     client = get_client(make_config(dsn=None))
     assert client.get(f'/gateway/plugins/{PLUGIN_UUID}/ok').json() == {'ok': True}
     assert client.get(FAIL_PATH).status_code == 500
+
+
+def flush():
+    sentry_sdk.get_client().flush()
+
+
+def test_authorization_not_sent_with_cors(sent):
+    token = make_jwt({'userUuid': USER_UUID, 'secret': 'token-that-must-not-leak'})
+    response = get_client(make_config()).get(f'/gateway/plugins/{PLUGIN_UUID}/ok', headers={
+        'Authorization': f'Bearer {token}',
+        'Origin': 'https://wizard.example.org',
+    })
+    assert response.headers['access-control-allow-origin'] == 'https://wizard.example.org'
+    flush()
+
+    assert 'transaction' in [item_type for item_type, _ in sent]
+    assert not [payload for _, payload in sent if token in payload]
+
+
+def test_queries_not_sent(sent):
+    client = get_client(make_config())
+    assert client.get(f'/gateway/plugins/{PLUGIN_UUID}/download?code=oauth-code-that-must-not-leak').status_code == 200
+    client.get(f'{FAIL_PATH}?code=oauth-code-that-must-not-leak')
+    flush()
+
+    assert {'transaction', 'event'} <= {item_type for item_type, _ in sent}
+    payloads = [payload for _, payload in sent]
+    assert any('files.example.org/file.pdf' in payload for payload in payloads)
+    assert not [p for p in payloads if SECRET_SIGNATURE in p or 'oauth-code-that-must-not-leak' in p]
+
+
+def test_local_variables_not_sent(sent):
+    assert get_client(make_config()).get(f'/gateway/plugins/{PLUGIN_UUID}/local').status_code == 500
+    flush()
+
+    assert 'event' in [item_type for item_type, _ in sent]
+    assert not [payload for _, payload in sent if SECRET_LOCAL in payload]
+
+
+@pytest.mark.parametrize('traces_sample_rate,traced', [(None, True), (0.0, False)])
+def test_traces_sample_rate(sent, traces_sample_rate, traced):
+    config = make_config()
+    config.sentry.traces_sample_rate = traces_sample_rate
+    get_client(config).get(f'/gateway/plugins/{PLUGIN_UUID}/ok')
+    flush()
+
+    assert ('transaction' in [item_type for item_type, _ in sent]) is traced
+
+
+@pytest.mark.parametrize('text,expected', [
+    ('GET https://files.example.org/a.pdf?signature=x "200 OK"', 'GET https://files.example.org/a.pdf?[removed] "200 OK"'),
+    ('http://localhost/cb?code=x&state=y', 'http://localhost/cb?[removed]'),
+    ('https://files.example.org/a.pdf', 'https://files.example.org/a.pdf'),
+    ('not a url?', 'not a url?'),
+])
+def test_strip_queries_in_text(text, expected):
+    assert gateway_sentry.strip_queries({'message': text, 'list': [text]}) == {'message': expected, 'list': [expected]}
