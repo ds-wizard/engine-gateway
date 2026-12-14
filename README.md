@@ -1,10 +1,12 @@
-# Engine Gateway
+# Wizard Gateway
 
-**Engine Gateway** is a lightweight orchestration layer that makes it easy to mount, compose, and run multiple *FastAPI applications* as a distributed service for easier deployment. It dynamically loads app modules based on configuration and exposes them under configurable subpaths — enabling modular service composition, clean boundaries between components, and centralized deployment.
+**Wizard Gateway** is a lightweight orchestration layer that makes it easy to mount, compose, and run multiple *FastAPI applications* as a distributed service for easier deployment. It dynamically loads app modules based on configuration and exposes them under configurable subpaths — enabling modular service composition, clean boundaries between components, and centralized deployment.
 
 ## Usage
 
 ### Installation
+
+The Python package and module keep the names of the former Engine Gateway: `dsw-engine-gateway` and `engine_gateway`.
 
 ```bash
 pip install dsw-engine-gateway
@@ -61,7 +63,7 @@ You can also use the following environment variables to override configuration o
 - `SENTRY_PROFILES_SAMPLE_RATE`: Sample rate for Sentry profiling (default: `1.0`).
 - `SENTRY_MAX_BREADCRUMBS`: Maximum number of breadcrumbs to store in Sentry (default: `100`).
 - `SENTRY_ENVIRONMENT`: Environment name for Sentry (default: `development`).
-- `SENTRY_RELEASE`: Release reported to Sentry, e.g. `vX.Y.Z~<sha>` of the deployment (default: version of Engine Gateway).
+- `SENTRY_RELEASE`: Release reported to Sentry, e.g. `vX.Y.Z~<sha>` of the deployment (default: version of Wizard Gateway).
 - `SENTRY_COMPONENT`: Value of the `component` tag (default: `gateway`).
 - `SENTRY_AWS_LAMBDA`: Enable AWS Lambda integration for Sentry (default: `false`).
 
@@ -85,10 +87,10 @@ pytest
 
 ### Usage
 
-You can run the Engine Gateway using Uvicorn:
+You can run the Wizard Gateway using Uvicorn:
 
 ```bash
-uvicorn engine_gateway:create_app --host
+uvicorn engine_gateway:create_app --host 0.0.0.0 --port 8000
 ```
 
 In typical use cases, you would use `engine_gateway` as a dependency and re-packing it together with your config files and environment setup into a Docker image for deployment:
