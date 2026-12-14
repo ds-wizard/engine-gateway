@@ -2,10 +2,14 @@ import base64
 import binascii
 import json
 import logging
+import re
 import typing
 import uuid
 
 import sentry_sdk
+from sentry_sdk.integrations import Integration
+from sentry_sdk.integrations.fastapi import FastApiIntegration
+from sentry_sdk.integrations.starlette import StarletteIntegration
 
 from .build_info import BUILD_INFO
 from .config import Config
@@ -18,6 +22,9 @@ log = logging.getLogger(__name__)
 
 TRACE_UUID_HEADER = b'x-trace-uuid'
 SENTRY_TRACE_HEADER = b'sentry-trace'
+REMOVED = '[removed]'
+QUERY_KEYS = frozenset({'url.query', 'url.fragment', 'http.query', 'http.fragment', 'query_string'})
+QUERY_IN_TEXT = re.compile(r'(https?://[^\s?"\'<>]+)\?[^\s"\'<>]*')
 
 
 def init_sentry(config: Config) -> None:
@@ -26,19 +33,30 @@ def init_sentry(config: Config) -> None:
         return
 
     try:
-        integrations = []
+        # Middleware spans are described by the repr of `send`, which for
+        # CORSMiddleware includes all request headers, Authorization among them.
+        integrations: list[Integration] = [
+            StarletteIntegration(middleware_spans=False),
+            FastApiIntegration(middleware_spans=False),
+        ]
         if config.sentry.aws_lambda:
             # pylint: disable-next=import-outside-toplevel
             from sentry_sdk.integrations.aws_lambda import AwsLambdaIntegration
             integrations.append(AwsLambdaIntegration())
         sentry_sdk.init(
             dsn=config.sentry.dsn,
-            traces_sample_rate=float(config.sentry.traces_sample_rate or 1.0),
-            profiles_sample_rate=float(config.sentry.profiles_sample_rate or 1.0),
+            traces_sample_rate=_sample_rate(config.sentry.traces_sample_rate),
+            profiles_sample_rate=_sample_rate(config.sentry.profiles_sample_rate),
             max_breadcrumbs=int(config.sentry.max_breadcrumbs or sentry_sdk.consts.DEFAULT_MAX_BREADCRUMBS),
             release=config.sentry.release or BUILD_INFO.version,
             environment=config.sentry.environment,
             integrations=integrations,
+            # the gateway cannot know what its apps hold in variables and bodies
+            include_local_variables=False,
+            max_request_body_size='never',
+            before_send=_scrub,
+            before_send_transaction=_scrub,
+            before_breadcrumb=_scrub,
         )
         scope = sentry_sdk.get_global_scope()
         scope.set_tag('component', config.sentry.component)
@@ -48,6 +66,26 @@ def init_sentry(config: Config) -> None:
     except Exception as e:
         log.error('Failed to initialize Sentry: %s',
                   e, exc_info=e)
+
+
+def _sample_rate(value: float | None) -> float:
+    # 0 turns it off, only an unset rate means the default
+    return 1.0 if value is None else float(value)
+
+
+def strip_queries(value):
+    """Remove URL query strings, which can carry signatures and OAuth codes."""
+    if isinstance(value, dict):
+        return {k: REMOVED if k in QUERY_KEYS else strip_queries(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [strip_queries(item) for item in value]
+    if isinstance(value, str):
+        return QUERY_IN_TEXT.sub(rf'\1?{REMOVED}', value)
+    return value
+
+
+def _scrub(data, _hint):
+    return strip_queries(data)
 
 
 def normalize_path(path: str) -> str:
