@@ -108,7 +108,7 @@ COPY config.yaml /app/config.yaml
 CMD ["uvicorn", "engine_gateway:create_app", "--host", "0.0.0.0", "--port", "80", "--proxy-headers"]
 ```
 
-Releases are published on Docker Hub as `datastewardshipwizard/wizard-gateway` (`X.Y.Z`, `X.Y`, `X` and `latest`); builds of every branch as `ghcr.io/ds-wizard/wizard-gateway:<branch>`.
+Releases are published as `datastewardshipwizard/wizard-gateway` on Docker Hub and `ghcr.io/ds-wizard/wizard-gateway` (`X.Y.Z`, `X.Y`, `X` and `latest`); builds of every branch only on ghcr.io as `ghcr.io/ds-wizard/wizard-gateway:<branch>`.
 
 ## License
 
